@@ -6,8 +6,7 @@
 <meta name="apple-mobile-web-app-title" content="스케줄북"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="apple-touch-icon.png">
-<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}
-html[data-sa] #sched{display:none}</style>
+<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0;font:14px system-ui,sans-serif}img{max-width:100%}[hidden]{display:none!important}</style>
 <title>스케줄북</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Noto+Sans+KR:wght@400;500;700;900&display=swap">
 <script>
@@ -18,12 +17,24 @@ try{docs=JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){docs={}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(docs))}catch(e){}}
 function snap(){return{docs:Object.keys(docs).map(function(id){return{id:id,data:function(){return docs[id]}}}),metadata:{fromCache:false}}}
 function fire(){subs.forEach(function(f){f(snap())})}
+var blobs=window.__sbBlobs={},idb=null;
+var ready=new Promise(function(res){try{var r=indexedDB.open('sb-assets',1);r.onupgradeneeded=function(){r.result.createObjectStore('b')};
+  r.onsuccess=function(){idb=r.result;try{var tx=idb.transaction('b'),c=tx.objectStore('b').openCursor();
+    c.onsuccess=function(){var cu=c.result;if(cu){blobs[cu.key]=URL.createObjectURL(cu.value);cu.continue()}};tx.oncomplete=res;tx.onerror=res}catch(e){res()}};r.onerror=res}catch(e){res()}});
+var assets={upload:function(b){var id='a'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+  return ready.then(function(){return new Promise(function(res,rej){if(!idb)return rej({code:'quota_or_state'});
+    try{var tx=idb.transaction('b','readwrite');tx.objectStore('b').put(b,id);
+      tx.oncomplete=function(){blobs[id]=URL.createObjectURL(b);res({id:id,url:blobs[id],sizeBytes:b.size,contentType:b.type})};
+      tx.onerror=tx.onabort=function(){rej({code:'quota_or_state'})}}catch(e){rej({code:'quota_or_state'})}})})},
+  delete:function(id){return ready.then(function(){return new Promise(function(res){if(!idb)return res();
+    try{var tx=idb.transaction('b','readwrite');tx.objectStore('b').delete(id);tx.oncomplete=function(){delete blobs[id];res()};tx.onerror=function(){res()}}catch(e){res()}})})}};
 var col={doc:function(id){id=id||('d'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
   return{set:function(d){docs[id]=d;save();fire();return Promise.resolve()},delete:function(){delete docs[id];save();fire();return Promise.resolve()}}},
-  onSnapshot:function(f){subs.push(f);setTimeout(function(){f(snap())},0);return function(){}}};
+  onSnapshot:function(f){subs.push(f);ready.then(function(){f(snap())});return function(){}}};
 window.claude={use:function(n){
   if(n==='user')return Promise.resolve({id:function(){return Promise.resolve('local')}});
   if(n==='db')return Promise.resolve({collection:function(){return col}});
+  if(n==='assets')return Promise.resolve(assets);
   return Promise.resolve(null)}};
 if('serviceWorker' in navigator&&location.protocol!=='file:')addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
 })();
@@ -740,13 +751,14 @@ function renderSheetNotes(){
   const ns=STORE.notes.filter(n=>n.day===cur&&n.ym===MKEY);
   if(!ns.length)box.appendChild(el('p','note','저장된 메모가 없습니다.'));
   ns.forEach(n=>box.appendChild(noteRow(n)))}
+const BU=id=>(window.__sbBlobs&&window.__sbBlobs[id])||'/_blob/'+encodeURIComponent(id);
 function renderGallery(){
   const g=$('sched-gal');if(!g)return;g.textContent='';
   const ph=STORE.photos.filter(p=>p.month===MKEY);
   if(!ph.length){g.appendChild(el('p','note',M+'월 스케줄 사진이 없습니다.'));return}
   ph.forEach(p=>{
     const b=el('button','thumb');b.type='button';b.setAttribute('aria-label',p.caption+' 크게 보기');
-    const im=el('img');im.src='/_blob/'+encodeURIComponent(p.assetId);im.alt=p.caption;im.loading='lazy';b.appendChild(im);
+    const im=el('img');im.src=BU(p.assetId);im.alt=p.caption;im.loading='lazy';b.appendChild(im);
     b.appendChild(el('span','cap',p.caption));
     b.addEventListener('click',()=>openPv(p));g.appendChild(b)})}
 function markCells(){
@@ -841,7 +853,7 @@ function mountSheetNotes(d){
   renderLists()}
 // 사진 미리보기
 function openPv(p){
-  $('pv-img').src='/_blob/'+encodeURIComponent(p.assetId);$('pv-img').alt=p.caption||'사진';
+  $('pv-img').src=BU(p.assetId);$('pv-img').alt=p.caption||'사진';
   $('pv-cap').textContent=p.caption||'';
   const a=$('pv-act');a.textContent='';a.appendChild(confirmBtn('사진 삭제','삭제 확인',()=>deletePhoto(p)));
   $('pv').hidden=false;$('pv-close').focus({preventScroll:true})}
